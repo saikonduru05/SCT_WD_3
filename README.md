@@ -1,4 +1,5 @@
-QUIZ WEBAPPLICATION
+QUIZ WEBAPPLICATION:
+
 This project is an interactive Quiz Web Application that allows users to test their knowledge through multiple-choice questions.
 It displays questions one by one and allows the user to select an answer.
 After completion, the application calculates and displays the final score.
@@ -11,4 +12,6 @@ Score calculation
 Interactive UI
 Instant answer selection
 Simple learning interface
-Technologies Used: HTML, CSS, JavaScript
+
+TECHNOLOGIES USED: 
+HTML, CSS, JavaScript
