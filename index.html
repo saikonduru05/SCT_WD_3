@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuizCraft | Premium Learning Platform</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Playfair+Display:ital,wght@0,700;0,900;1,700&display=swap"
+        rel="stylesheet">
+
+    <!-- Local Database (IndexedDB) Wrapper -->
+    <script>
+        const LDB = {
+            dbName: 'QuizCraftDB',
+            version: 1,
+            stores: ['subjects', 'teachers', 'users'],
+            _listeners: [],
+
+            async connect() {
+                return new Promise((resolve, reject) => {
+                    const request = indexedDB.open(this.dbName, this.version);
+                    request.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        this.stores.forEach(s => {
+                            if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
+                        });
+                    };
+                    request.onsuccess = (e) => resolve(e.target.result);
+                    request.onerror = (e) => reject(e.error);
+                });
+            },
+
+            async get(store, id) {
+                const db = await this.connect();
+                return new Promise((resolve) => {
+                    const tx = db.transaction(store, 'readonly');
+                    const request = tx.objectStore(store).get(id);
+                    request.onsuccess = () => resolve(request.result);
+                });
+            },
+
+            async set(store, id, data) {
+                const db = await this.connect();
+                return new Promise((resolve) => {
+                    const tx = db.transaction(store, 'readwrite');
+                    tx.objectStore(store).put(data, id);
+                    tx.oncomplete = () => {
+                        this._listeners.forEach(l => { if (l.store === store) l.cb() });
+                        resolve();
+                    };
+                });
+            },
+
+            async getAll(store) {
+                const db = await this.connect();
+                return new Promise((resolve) => {
+                    const tx = db.transaction(store, 'readonly');
+                    const request = tx.objectStore(store).getAll();
+                    request.onsuccess = () => resolve(request.result);
+                });
+            },
+
+            async delete(store, id) {
+                const db = await this.connect();
+                return new Promise((resolve) => {
+                    const tx = db.transaction(store, 'readwrite');
+                    tx.objectStore(store).delete(id);
+                    tx.oncomplete = () => {
+                        this._listeners.forEach(l => { if (l.store === store) l.cb() });
+                        resolve();
+                    };
+                });
+            }
+        };
+
+        // window.FB Shim for App Logic Compatibility
+        window.FB = {
+            db: 'local_indexed_db',
+            doc: (db, store, id) => ({ store, id: String(id) }),
+            collection: (db, name) => ({ store: name }),
+            getDoc: async (ref) => {
+                const data = await LDB.get(ref.store, ref.id);
+                return { exists: () => !!data, data: () => data, id: ref.id };
+            },
+            setDoc: async (ref, data, options) => {
+                let finalData = data;
+                if (options && options.merge) {
+                    const existing = await LDB.get(ref.store, ref.id) || {};
+                    finalData = { ...existing, ...data };
+                }
+                // Ensure id field is preserved in data for list views
+                finalData.id = ref.id;
+                return LDB.set(ref.store, ref.id, finalData);
+            },
+            getDocs: async (collRef) => {
+                const data = await LDB.getAll(collRef.store);
+                return {
+                    empty: data.length === 0,
+                    forEach: (cb) => data.forEach(d => cb({ data: () => d, id: d.id }))
+                };
+            },
+            deleteDoc: async (ref) => LDB.delete(ref.store, ref.id),
+            onSnapshot: (collRef, cb) => {
+                const update = async () => {
+                    const data = await LDB.getAll(collRef.store);
+                    cb(data.map(d => ({ data: () => d, id: d.id })));
+                };
+                LDB._listeners.push({ store: collRef.store, cb: update });
+                update(); // Initial call
+            }
+        };
+    </script>
+</head>
+
+<body>
+    <div id="app">
+        <!-- Views will be injected here -->
+        <div id="landing-view" class="auth-container">
+            <div class="auth-box glass-card">
+                <h1>QuizCraft</h1>
+                <p style="color: var(--text-dim); margin-bottom: 2rem;">Choose your role to get started</p>
+                <div class="role-selector">
+                    <button class="btn btn-primary" onclick="app.showAuth('teacher')" style="flex: 1;">Teacher</button>
+                    <button class="btn btn-secondary" onclick="app.showAuth('student')"
+                        style="flex: 1;">Student</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="auth-view" class="auth-container hidden">
+            <div class="auth-box glass-card">
+                <h2 id="auth-title">Login</h2>
+
+                <div id="teacher-fields" class="hidden">
+                    <div id="teacher-signup-fields" class="hidden">
+                        <div class="form-group">
+                            <label>Full Name</label>
+                            <input type="text" id="auth-teacher-name" placeholder="Enter your name">
+                        </div>
+                        <div class="form-group">
+                            <label>Teacher Secret Key (Admin Only)</label>
+                            <input type="password" id="auth-teacher-key" placeholder="Enter PRO code">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" id="auth-username" placeholder="Enter username">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="auth-password" placeholder="••••••••">
+                    </div>
+                    <p id="signup-hint" style="margin-bottom: 1rem; font-size: 0.85rem; color: var(--text-dim);">
+                        Don't have an account? <span style="color: var(--primary); cursor: pointer;"
+                            onclick="app.toggleTeacherSignup(true)">Sign Up</span>
+                    </p>
+                    <p id="login-hint" class="hidden"
+                        style="margin-bottom: 1rem; font-size: 0.85rem; color: var(--text-dim);">
+                        Already have an account? <span style="color: var(--primary); cursor: pointer;"
+                            onclick="app.toggleTeacherSignup(false)">Login</span>
+                    </p>
+                </div>
+
+                <div id="student-fields" class="hidden">
+                    <div class="form-group">
+                        <label>Your Name</label>
+                        <input type="text" id="auth-name" placeholder="Enter your full name">
+                    </div>
+                </div>
+
+                <button id="auth-btn" class="btn btn-primary" style="width: 100%;" onclick="app.login()">Sign
+                    In</button>
+                <p style="margin-top: 1rem; font-size: 0.9rem; color: var(--text-dim); cursor: pointer;"
+                    onclick="app.switchView('landing')">
+                    &larr; Back to roles
+                </p>
+            </div>
+        </div>
+
+        <div id="dashboard-view" class="hidden">
+            <nav class="navbar">
+                <div class="logo">QuizCraft <span id="user-role-badge" class="badge"></span></div>
+                <div id="nav-actions" style="display: flex; align-items: center; gap: 20px;">
+                    <span id="user-greeting"
+                        style="color: var(--text-dim); font-size: 0.9rem; font-weight: 500;"></span>
+                    <button class="btn btn-secondary" onclick="app.logout()">Logout</button>
+                </div>
+            </nav>
+            <div class="container" id="dashboard-content">
+                <!-- Dynamic Content -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="modal-backdrop" class="hidden"
+        style="position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 100; display: flex; justify-content: center; align-items: center; padding: 2rem;">
+        <div class="glass-card" style="width: 100%; max-width: 600px; padding: 2rem; position: relative;">
+            <button onclick="app.closeModal()"
+                style="position: absolute; top: 1rem; right: 1rem; background: none; border: none; color: white; cursor: pointer; font-size: 1.5rem;">&times;</button>
+            <div id="modal-content"></div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
